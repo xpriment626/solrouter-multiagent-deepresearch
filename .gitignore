@@ -1,0 +1,9 @@
+node_modules
+.env
+.env.local
+output/
+*.log
+.DS_Store
+CLAUDE.md
+product-shape.md 
+.playwright-mcp
