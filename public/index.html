@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SolRouter Research</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html, body {
+        background: #0a0a0a;
+        color: #e5e5e5;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+      }
+
+      .trace-container {
+        max-height: 280px;
+        overflow-y: auto;
+        scroll-behavior: smooth;
+      }
+      .trace-container::-webkit-scrollbar { width: 6px; }
+      .trace-container::-webkit-scrollbar-track { background: transparent; }
+      .trace-container::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 3px; }
+
+      .trace-row {
+        animation: fadeIn 220ms ease-out;
+      }
+      @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      .dot-pulse {
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.5; transform: scale(1); }
+        50% { opacity: 1; transform: scale(1.15); }
+      }
+
+      /* memo markdown styles */
+      .memo h1 { font-size: 1.7rem; font-weight: 700; margin: 0.2em 0 0.6em; letter-spacing: -0.01em; }
+      .memo h2 { font-size: 1.25rem; font-weight: 600; margin: 1.4em 0 0.5em; color: #c4b5fd; }
+      .memo h3 { font-size: 1.05rem; font-weight: 600; margin: 1.1em 0 0.4em; color: #f5f5f5; }
+      .memo p { margin: 0.6em 0; line-height: 1.65; color: #d4d4d4; }
+      .memo ul, .memo ol { margin: 0.6em 0; padding-left: 1.4em; }
+      .memo li { margin: 0.3em 0; line-height: 1.6; color: #d4d4d4; }
+      .memo strong { color: #fafafa; }
+      .memo em { color: #e5e5e5; }
+      .memo code {
+        background: #1a1a1a;
+        padding: 0.12em 0.38em;
+        border-radius: 4px;
+        font-size: 0.88em;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #f0abfc;
+      }
+      .memo pre {
+        background: #111;
+        padding: 0.9em 1em;
+        border-radius: 8px;
+        overflow-x: auto;
+        margin: 0.8em 0;
+        font-size: 0.85em;
+      }
+      .memo pre code { background: transparent; padding: 0; color: #e5e5e5; }
+      .memo table { border-collapse: collapse; margin: 0.8em 0; font-size: 0.92em; width: 100%; }
+      .memo th, .memo td { border: 1px solid #2a2a2a; padding: 0.5em 0.85em; text-align: left; vertical-align: top; }
+      .memo th { background: #161616; color: #fafafa; font-weight: 600; }
+      .memo a { color: #a78bfa; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+      .memo a:hover { color: #c4b5fd; }
+      .memo blockquote {
+        border-left: 3px solid #3a3a3a;
+        padding-left: 1em;
+        margin: 0.8em 0;
+        color: #a3a3a3;
+      }
+      .memo hr { border: none; border-top: 1px solid #2a2a2a; margin: 1.5em 0; }
+      .memo sup a { font-size: 0.78em; }
+    </style>
+  </head>
+  <body class="min-h-screen">
+    <div class="max-w-3xl mx-auto px-4 pt-6 pb-40">
+      <header class="mb-8 flex items-center gap-2.5">
+        <div class="h-6 w-6 rounded-full bg-gradient-to-br from-purple-500 via-pink-500 to-amber-400"></div>
+        <h1 class="text-base font-medium text-neutral-200">SolRouter Research</h1>
+        <span class="ml-auto text-xs text-neutral-500">solana-flavored deep research</span>
+      </header>
+
+      <main id="conversation" class="space-y-8"></main>
+    </div>
+
+    <form
+      id="input-form"
+      class="fixed bottom-0 left-0 right-0 bg-gradient-to-t from-black via-black/95 to-transparent pb-5 pt-10"
+    >
+      <div class="max-w-3xl mx-auto px-4">
+        <div class="flex gap-2 items-end">
+          <textarea
+            id="question-input"
+            placeholder="Ask a Solana-flavored research question…"
+            rows="1"
+            class="flex-1 bg-neutral-900 border border-neutral-800 rounded-2xl px-4 py-3 text-sm leading-snug resize-none focus:outline-none focus:border-purple-500/60 placeholder:text-neutral-600"
+          ></textarea>
+          <button
+            id="submit-button"
+            type="submit"
+            class="bg-purple-600 hover:bg-purple-500 px-4 py-3 rounded-2xl text-sm font-medium disabled:opacity-40 disabled:hover:bg-purple-600 transition-colors"
+          >
+            Send
+          </button>
+        </div>
+        <div class="text-[11px] text-neutral-600 mt-2 ml-1">
+          Shift + Enter for newline · Enter to send
+        </div>
+      </div>
+    </form>
+
+    <script>
+      const conversation = document.getElementById('conversation');
+      const form = document.getElementById('input-form');
+      const input = document.getElementById('question-input');
+      const submitButton = document.getElementById('submit-button');
+
+      const AGENT_PROFILE = {
+        'research-orchestrator': { color: '#a78bfa', short: 'RO' },
+        'solana-intelligence':   { color: '#22d3ee', short: 'SI' },
+        'web-research':          { color: '#fb923c', short: 'WR' },
+        'repository-intelligence': { color: '#60a5fa', short: 'RI' },
+      };
+
+      let inFlight = false;
+
+      input.addEventListener('input', () => {
+        input.style.height = 'auto';
+        input.style.height = Math.min(input.scrollHeight, 140) + 'px';
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (inFlight) return;
+        const question = input.value.trim();
+        if (!question) return;
+
+        input.value = '';
+        input.style.height = 'auto';
+        inFlight = true;
+        submitButton.disabled = true;
+
+        const userBubble = renderUserTurn(question);
+        conversation.appendChild(userBubble);
+        const turn = renderTurnContainer();
+        conversation.appendChild(turn);
+        scrollToBottom();
+
+        try {
+          await runResearch(question, turn);
+        } catch (err) {
+          showFatalError(turn, err?.message || String(err));
+        } finally {
+          inFlight = false;
+          submitButton.disabled = false;
+        }
+      });
+
+      async function runResearch(question, turn) {
+        const res = await fetch('/api/research', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question }),
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`server returned ${res.status}`);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        const startedAt = Date.now();
+        const tickTimer = setInterval(() => updateThinkingTime(turn, startedAt), 1000);
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const chunks = buffer.split('\n\n');
+            buffer = chunks.pop() || '';
+            for (const chunk of chunks) {
+              const evt = parseSSE(chunk);
+              if (evt) handleEvent(evt, turn);
+            }
+          }
+        } finally {
+          clearInterval(tickTimer);
+          finalizeThinking(turn, startedAt);
+        }
+      }
+
+      function parseSSE(block) {
+        const lines = block.split('\n');
+        let event = 'message';
+        let dataLines = [];
+        for (const line of lines) {
+          if (line.startsWith('event: ')) event = line.slice(7).trim();
+          else if (line.startsWith('data: ')) dataLines.push(line.slice(6));
+        }
+        const dataStr = dataLines.join('\n');
+        try {
+          return { event, data: dataStr ? JSON.parse(dataStr) : null };
+        } catch {
+          return null;
+        }
+      }
+
+      function renderUserTurn(question) {
+        const wrap = document.createElement('div');
+        wrap.className = 'flex justify-end';
+        const bubble = document.createElement('div');
+        bubble.className =
+          'bg-neutral-800 rounded-2xl rounded-tr-md px-4 py-2.5 max-w-[80%] text-sm leading-relaxed text-neutral-100 whitespace-pre-wrap';
+        bubble.textContent = question;
+        wrap.appendChild(bubble);
+        return wrap;
+      }
+
+      function renderTurnContainer() {
+        const wrap = document.createElement('section');
+        wrap.className = 'space-y-3';
+        wrap.innerHTML = `
+          <div class="flex items-center gap-2.5 thinking-header">
+            <div class="flex -space-x-1.5">
+              <div class="h-5 w-5 rounded-full border border-neutral-950" style="background: #22d3ee"></div>
+              <div class="h-5 w-5 rounded-full border border-neutral-950" style="background: #fb923c"></div>
+              <div class="h-5 w-5 rounded-full border border-neutral-950" style="background: #60a5fa"></div>
+              <div class="h-5 w-5 rounded-full border border-neutral-950 dot-pulse" style="background: #a78bfa"></div>
+            </div>
+            <span class="text-sm text-neutral-400">
+              <span class="thinking-label">Agents thinking</span>
+              ·
+              <span class="thinking-time text-neutral-500">0s</span>
+            </span>
+          </div>
+          <div class="trace-container border border-neutral-800/70 rounded-2xl bg-neutral-950/40 p-3 space-y-2.5 trace-list">
+            <div class="text-xs text-neutral-600 italic trace-placeholder">Planning research and dispatching specialists…</div>
+          </div>
+          <article class="memo prose-invert max-w-none rounded-2xl border border-neutral-800/70 bg-neutral-950/40 p-6 hidden final-memo"></article>
+          <div class="text-xs text-neutral-600 saved-line hidden"></div>
+        `;
+        return wrap;
+      }
+
+      function updateThinkingTime(turn, startedAt) {
+        const el = turn.querySelector('.thinking-time');
+        if (!el) return;
+        const seconds = Math.floor((Date.now() - startedAt) / 1000);
+        el.textContent = seconds + 's';
+      }
+
+      function finalizeThinking(turn, startedAt) {
+        const label = turn.querySelector('.thinking-label');
+        const time = turn.querySelector('.thinking-time');
+        const pulse = turn.querySelector('.dot-pulse');
+        if (label) label.textContent = 'Agents done';
+        if (time) {
+          const seconds = Math.floor((Date.now() - startedAt) / 1000);
+          time.textContent = seconds + 's';
+        }
+        if (pulse) pulse.classList.remove('dot-pulse');
+      }
+
+      function handleEvent(evt, turn) {
+        const traceList = turn.querySelector('.trace-list');
+        const placeholder = turn.querySelector('.trace-placeholder');
+        const memo = turn.querySelector('.final-memo');
+        const saved = turn.querySelector('.saved-line');
+
+        if (evt.event === 'trace' && evt.data) {
+          if (placeholder) placeholder.remove();
+          const t = evt.data;
+          if (t.type === 'agent_dispatch') {
+            const firstQ = t.subQuestions[0] || '';
+            const moreCount = t.subQuestions.length - 1;
+            const summary =
+              `Dispatched ${t.subQuestions.length} sub-question${t.subQuestions.length !== 1 ? 's' : ''}` +
+              (firstQ ? ` · "${truncate(firstQ, 110)}"` : '') +
+              (moreCount > 0 ? ` (+${moreCount} more)` : '');
+            traceList.appendChild(makeTraceRow(t.specialist, t.specialistName, summary));
+          } else if (t.type === 'agent_progress') {
+            const secs = (t.durationMs / 1000).toFixed(1);
+            const preview = (t.answerPreview || '').replace(/\s+/g, ' ').trim();
+            const summary =
+              `[${t.index + 1}/${t.total}] ${secs}s · ${t.toolCallCount} tool call${t.toolCallCount !== 1 ? 's' : ''}` +
+              (preview ? ` · ${truncate(preview, 160)}` : '');
+            traceList.appendChild(makeTraceRow(t.specialist, t.specialistName, summary));
+          } else if (t.type === 'agent_failed') {
+            const secs = (t.durationMs / 1000).toFixed(1);
+            const summary = `[${t.index + 1}/${t.total}] FAILED in ${secs}s · ${truncate(t.error, 160)}`;
+            traceList.appendChild(makeTraceRow(t.specialist, t.specialistName, summary, true));
+          }
+          autoScrollTraces(traceList);
+        } else if (evt.event === 'done' && evt.data) {
+          const html = marked.parse(evt.data.finalMemo || '');
+          memo.innerHTML = html;
+          memo.classList.remove('hidden');
+          if (evt.data.savedTo) {
+            saved.textContent = `saved → ${evt.data.savedTo}`;
+            saved.classList.remove('hidden');
+          }
+          memo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (evt.event === 'error' && evt.data) {
+          showFatalError(turn, evt.data.message || 'unknown error');
+        }
+      }
+
+      function makeTraceRow(specialistId, specialistName, text, isError) {
+        const profile = AGENT_PROFILE[specialistId] || { color: '#888' };
+        const row = document.createElement('div');
+        row.className = 'trace-row flex items-start gap-2.5 text-sm';
+        row.innerHTML = `
+          <div class="h-5 w-5 rounded-full flex-shrink-0 mt-0.5" style="background: ${profile.color}"></div>
+          <div class="flex-1 min-w-0">
+            <div class="font-medium text-neutral-200 text-[13px]">${escapeHtml(specialistName)}</div>
+            <div class="text-neutral-${isError ? '400' : '500'} text-xs leading-snug break-words ${isError ? 'text-red-400' : ''}">${escapeHtml(text)}</div>
+          </div>
+        `;
+        return row;
+      }
+
+      function autoScrollTraces(container) {
+        container.scrollTop = container.scrollHeight;
+      }
+
+      function showFatalError(turn, message) {
+        const traceList = turn.querySelector('.trace-list');
+        const placeholder = turn.querySelector('.trace-placeholder');
+        if (placeholder) placeholder.remove();
+        const errRow = document.createElement('div');
+        errRow.className = 'text-sm text-red-400';
+        errRow.textContent = 'Error: ' + message;
+        traceList.appendChild(errRow);
+      }
+
+      function truncate(s, n) {
+        return s.length > n ? s.slice(0, n) + '…' : s;
+      }
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        }[c]));
+      }
+      function scrollToBottom() {
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+      }
+    </script>
+  </body>
+</html>
